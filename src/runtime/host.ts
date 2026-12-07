@@ -14,13 +14,14 @@ export function createHost(opts: {
   dir: string; owner: string;
   send: (body: string, uuid: string) => Promise<void>;
   answer?: (question: string, requestId: string) => Promise<string>;
+  modelSetupNotice?: string;
   summarize: (notes: string[], prefs: Preference[]) => Promise<string>;
 }) {
   mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(opts.dir, 'inbox.sqlite'));
   const memory = memoryService(memoryRepo(db, opts.owner));
   const ideas = ideaService(ideaRepo(db, opts.owner), opts.owner, memory.digestPreferences, opts.summarize, opts.send);
-  const chat = chatService(db, opts.owner, opts.send, opts.answer);
+  const chat = chatService(db, opts.owner, opts.send, opts.answer, opts.modelSetupNotice);
   return {
     chat,
     daily: dailyTask(ideas),

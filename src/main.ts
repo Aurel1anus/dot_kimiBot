@@ -1,7 +1,6 @@
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context';
 import { mkdirSync } from 'node:fs';
-import { createModels } from '@earendil-works/pi-ai/models';
-import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
+import { modelConfig, modelText } from './adapters/model.ts';
 import { openChat } from './features/chat/model.ts';
 import { summarize } from './adapters/summarizer.ts';
 import { feishu } from './channels/feishu.ts';
@@ -16,16 +15,18 @@ const env = (name: string) => {
 
 const owner = env('FEISHU_OWNER_OPEN_ID');
 const dir = process.env.DATA_DIR || './data';
-const apiKey = process.env.OPENAI_API_KEY;
-const model = apiKey ? env('OPENAI_MODEL') : undefined;
+const config = await modelConfig();
 const channel = feishu({ appId: env('FEISHU_APP_ID'), appSecret: env('FEISHU_APP_SECRET') }, owner);
 mkdirSync(dir, { recursive: true, mode: 0o700 });
-const models = createModels();
-if (apiKey) models.setProvider(openaiProvider());
-const chat = model ? await openChat(dir, owner, models, { provider: 'openai', modelId: model }) : undefined;
+const chat = config.model ? await openChat(dir, owner, config.models, {
+  provider: config.model.provider, modelId: config.model.id,
+}) : undefined;
+const generate = config.model
+  ? (instructions: string, input: string) => modelText(config.models, config.model, instructions, input)
+  : undefined;
 const app = createHost({
-  dir, owner, send: channel.send, answer: chat?.answer,
-  summarize: (notes, prefs) => summarize(notes, prefs, apiKey, model),
+  dir, owner, send: channel.send, answer: chat?.answer, modelSetupNotice: config.notice,
+  summarize: (notes, prefs) => summarize(notes, prefs, generate, config.mode === 'chatgpt'),
 });
 const { pi } = await openRuntime(dir, app.daily, false);
 await channel.start(app.receive);

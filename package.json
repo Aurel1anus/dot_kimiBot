@@ -1,1 +1,26 @@
-{"name":"feishu-idea-digest","private":true,"type":"module","engines":{"node":">=22.19"},"scripts":{"start":"node --env-file-if-exists=.env src/main.ts","test":"node --test tests/*.test.ts","typecheck":"tsc --skipLibCheck --noEmit --strict --allowImportingTsExtensions --target es2024 --module nodenext --types node src/main.ts tests/*.ts"},"dependencies":{"@earendil-works/chord":"1.7.0","@earendil-works/pi-ai":"1.7.0","@earendil-works/pi-durable":"1.7.0","@larksuiteoapi/node-sdk":"1.77.0"},"devDependencies":{"@types/node":"26.6.11","typescript":"7.0.2"}}
+{
+  "name": "feishu-idea-digest",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --skipLibCheck --noEmit --strict --allowImportingTsExtensions --target es2024 --module nodenext --types node src/main.ts src/chatgpt.ts tests/*.ts",
+    "chatgpt": "node --env-file-if-exists=.env src/chatgpt.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@larksuiteoapi/node-sdk": "1.77.0",
+    "proper-lockfile": "4.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "7.0.2"
+  }
+}
