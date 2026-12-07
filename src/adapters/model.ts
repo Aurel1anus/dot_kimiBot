@@ -1,0 +1,49 @@
+import { createModels, type Models } from '@earendil-works/pi-ai/models';
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
+import { authDir, chatGptAuth, PROVIDER } from './chatgpt-auth.ts';
+
+export const DEFAULT_CHATGPT_MODEL = 'gpt-5.4-mini';
+
+export function subscriptionModels(auth: ReturnType<typeof chatGptAuth>) {
+  const models = createModels({ credentials: auth.credentials });
+  const provider = openaiProvider();
+  if (!provider.auth.oauth) throw Error('The installed Pi version does not support ChatGPT sign-in.');
+  // In subscription mode, never use an ambient API key (even if one exists).
+  models.setProvider({ ...provider, auth: { oauth: provider.auth.oauth } });
+  return models;
+}
+
+export function selectModel(models: Models, id: string) {
+  const model = models.getModel(PROVIDER, id);
+  if (!model) throw Error('OPENAI_MODEL is not available in the installed Pi catalog.');
+  return model;
+}
+
+export async function modelConfig(env = process.env) {
+  const mode = env.MODEL_AUTH || (env.OPENAI_API_KEY ? 'api-key' : 'off');
+  if (mode === 'off') return { mode, notice: undefined } as const;
+  if (mode === 'chatgpt') {
+    const auth = chatGptAuth(authDir(env));
+    const models = subscriptionModels(auth);
+    if (!(await auth.credentials.read(PROVIDER))) {
+      return { mode, notice: '还没连接 ChatGPT 订阅。请在终端完成 ChatGPT 登录后重启。灵感记录和原文晨报不受影响。' } as const;
+    }
+    return { mode, models, model: selectModel(models, env.OPENAI_MODEL || DEFAULT_CHATGPT_MODEL), notice: undefined } as const;
+  }
+  if (mode !== 'api-key') throw Error('MODEL_AUTH must be off, api-key, or chatgpt.');
+  if (!env.OPENAI_API_KEY || !env.OPENAI_MODEL) throw Error('API-key mode needs OPENAI_API_KEY and OPENAI_MODEL.');
+  const models = createModels();
+  models.setProvider(openaiProvider());
+  return { mode, models, model: selectModel(models, env.OPENAI_MODEL), notice: undefined } as const;
+}
+
+export async function modelText(models: Models, model: ReturnType<typeof selectModel>, instructions: string, input: string) {
+  const answer = await models.completeSimple(model, {
+    systemPrompt: instructions,
+    messages: [{ role: 'user', content: input, timestamp: Date.now() }],
+  }, { signal: AbortSignal.timeout(40_000) });
+  if (answer.stopReason === 'error' || answer.stopReason === 'aborted') throw Error('Model request failed.');
+  const text = answer.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n').trim();
+  if (!text) throw Error('Empty model response.');
+  return text;
+}

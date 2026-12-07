@@ -6,6 +6,7 @@ export function chatService(
   owner: string,
   send: (body: string, uuid: string) => Promise<void>,
   answer?: (question: string, requestId: string) => Promise<string>,
+  modelSetupNotice = '还没配置模型。可连接 ChatGPT 订阅，或配置 OpenAI API Key。灵感记录和原文晨报不受影响。',
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS chat_jobs (
     owner TEXT NOT NULL, id TEXT NOT NULL, question TEXT NOT NULL, reply TEXT,
@@ -32,7 +33,7 @@ export function chatService(
           reply = !job.question ? '用法：问 你的问题。'
             : job.question.length > 8_000 ? '问题太长了，请拆成几条再问。'
             : answer ? await answer(job.question, key)
-            : '还没配置模型。设置 OPENAI_API_KEY 和 OPENAI_MODEL 后重启即可。灵感记录和原文晨报不受影响。';
+            : modelSetupNotice;
         } catch {
           if (stopping) return;
           console.error('Chat model call failed.');
