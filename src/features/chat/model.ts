@@ -4,6 +4,8 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context';
 import type { Models } from '@earendil-works/pi-ai/models';
 import { AssistantEntry, createRegistry, Harness } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
+import { buildChatInstructions } from '../../prompts/builder.ts';
+import { kimibotChatContext } from '../../prompts/kimibot.ts';
 
 export async function openChat(dir: string, owner: string, models: Models, model: { provider: string; modelId: string }) {
   const scope = createHash('sha256').update(owner).digest('hex').slice(0, 20);
@@ -13,7 +15,7 @@ export async function openChat(dir: string, owner: string, models: Models, model
     const conversation = await pi.root(ctx);
     await conversation.configure({
       model,
-      instructions: '你是飞书私聊问答助手。优先用用户使用的语言直接回答，拿不准就说明。不声称查过外部资料或执行了操作。',
+      instructions: buildChatInstructions(kimibotChatContext),
       tools: [],
     }, ctx);
     return {

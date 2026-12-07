@@ -77,7 +77,16 @@ test('persisted subscription refreshes once across two stores; Q&A and digest us
       assert.equal(request.body.store, false);
       assert.equal(request.body.stream, true);
       assert.ok(!request.body.tools || (Array.isArray(request.body.tools) && request.body.tools.length === 0));
-      assert.notEqual(JSON.stringify(request.body).includes('问答专用'), JSON.stringify(request.body).includes('日报专用'));
+      const payload = JSON.stringify(request.body);
+      assert.notEqual(payload.includes('问答专用'), payload.includes('日报专用'));
+      if (payload.includes('问答专用')) {
+        assert.match(payload, /你是 Kimibot/);
+        assert.match(payload, /北京时间 08:00/);
+        assert.match(payload, /没有联网搜索/);
+        assert.match(payload, /没有明确的工具结果就不要声称已保存/);
+      } else {
+        assert.doesNotMatch(payload, /你是 Kimibot/);
+      }
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
