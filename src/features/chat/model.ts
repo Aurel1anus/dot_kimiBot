@@ -4,13 +4,21 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context';
 import type { Models } from '@earendil-works/pi-ai/models';
 import { AssistantEntry, createRegistry, Harness } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
+import { ModelError, modelFault } from '../../adapters/model-fault.ts';
 import { buildChatInstructions } from '../../prompts/builder.ts';
 import { kimibotChatContext } from '../../prompts/kimibot.ts';
 
 export async function openChat(dir: string, owner: string, models: Models, model: { provider: string; modelId: string }) {
   const scope = createHash('sha256').update(owner).digest('hex').slice(0, 20);
   const pi = await Harness.open(await openNodeSqliteStorage(join(dir, 'chat-' + scope + '.sqlite')),
-    { models, registry: createRegistry() }, ctx);
+    {
+      models, registry: createRegistry(),
+      settings: {
+        // One retry layer: Pi Durable retries transient failures without re-admitting the user input.
+        stream: { timeoutMs: 40_000, maxRetries: 0 },
+        retry: { enabled: true, maxRetries: 1, baseDelayMs: 1_000, maxAgentDelayMs: 5_000 },
+      },
+    }, ctx);
   try {
     const conversation = await pi.root(ctx);
     await conversation.configure({
@@ -22,7 +30,9 @@ export async function openChat(dir: string, owner: string, models: Models, model
       async answer(question: string, requestId: string) {
         const submission = await conversation.submit({ type: 'input', content: question, requestId }, ctx);
         const outcome = await submission.wait(ctx);
-        if (outcome.status !== 'done' || outcome.type !== 'input') throw Error('Model did not answer');
+        if (outcome.status !== 'done' || outcome.type !== 'input') {
+          throw new ModelError(modelFault(typeof outcome.detail === 'string' ? outcome.detail : outcome.reason));
+        }
         const entry = await conversation.commit(tx => tx.entry(AssistantEntry, outcome.answer), ctx);
         const reply = entry?.model?.[0];
         const text = reply?.role === 'assistant'

@@ -55,3 +55,64 @@ test('DeepSeek answers through Pi and generates a separate recap through Chat Co
   assert.match(JSON.stringify(requests[2].body), /晨报测试原文/);
   assert.doesNotMatch(JSON.stringify(requests[2].body), /问答测试历史|追问测试/);
 });
+
+test('Pi retries a transient failure once without re-admitting input; balance stops immediately', { timeout: 12_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'kimi-pi-retry-'));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const body = await req.json() as { messages: Array<{ content: unknown }> };
+    calls++;
+    if (calls === 1) return Response.json({ error: { message: 'temporarily unavailable' } }, { status: 503 });
+    if (calls === 3) return Response.json({ error: { message: 'Insufficient Balance' } }, { status: 402 });
+    assert.equal(body.messages.filter(m => JSON.stringify(m.content).includes('一次性问题')).length, 1);
+    const base = { id: 'fake', object: 'chat.completion.chunk', created: 0, model: 'deepseek-flash' };
+    return new Response([
+      { ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '恢复' }, finish_reason: null }] },
+      { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    ].map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const cfg = await modelConfig({ MODEL_AUTH: 'deepseek', DEEPSEEK_API_KEY: 'fake' });
+  assert.ok(cfg.model);
+  const chat = await openChat(dir, 'demo', cfg.models, { provider: cfg.model.provider, modelId: cfg.model.id });
+  try {
+    assert.equal(await chat.answer('一次性问题', 'transient'), '恢复');
+    assert.equal(calls, 2);
+    await assert.rejects(chat.answer('测试欠费', 'balance'), { kind: 'balance' });
+    assert.equal(calls, 3);
+  } finally { await chat.close(); }
+});
+
+test('the model deadline aborts a stream that opened but never sent an answer', { timeout: 4_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'kimi-stream-deadline-'));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    if (ms !== 45_000) return original(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('Deadline exceeded', 'TimeoutError')), 30);
+    return controller.signal;
+  });
+  let closed = false;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { signal } = new Request(input, init);
+    return new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => {
+          closed = true;
+          controller.error(new Error('Request was aborted'));
+        }, { once: true });
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const cfg = await modelConfig({ MODEL_AUTH: 'deepseek', DEEPSEEK_API_KEY: 'fake' });
+  assert.ok(cfg.model);
+  const chat = await openChat(dir, 'demo', cfg.models, { provider: cfg.model.provider, modelId: cfg.model.id });
+  try {
+    await assert.rejects(chat.answer('卡住的流', 'stalled'), { kind: 'timeout' });
+    assert.equal(closed, true);
+  } finally { await chat.close(); }
+});

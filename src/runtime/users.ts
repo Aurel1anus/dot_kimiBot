@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type modelConfig, modelText } from '../adapters/model.ts';
+import { ModelError, modelFault, type ModelFault } from '../adapters/model-fault.ts';
 import { summarize } from '../adapters/summarizer.ts';
 import type { UserInput } from '../channels/feishu.ts';
 import { openChat } from '../features/chat/model.ts';
@@ -22,6 +23,17 @@ export async function openUsers(
   dir: string, primary: string, owners: ReadonlySet<string>, config: Awaited<ReturnType<typeof modelConfig>>,
   send: (owner: string, body: string, uuid: string) => Promise<void>,
 ) {
+  // A brief provider-wide cooldown prevents two users from pounding a known bad account.
+  let outage: { kind: ModelFault; until: number } | undefined;
+  async function useModel<T>(invoke: () => Promise<T>): Promise<T> {
+    if (outage && outage.until > Date.now()) throw new ModelError(outage.kind);
+    try { return await invoke(); }
+    catch (error) {
+      const kind = modelFault(error);
+      if (kind === 'balance' || kind === 'auth' || kind === 'model') outage = { kind, until: Date.now() + 60_000 };
+      throw error;
+    }
+  }
   const active = new Map<string, Awaited<ReturnType<typeof openUser>>>();
   async function openUser(owner: string) {
     const data = ownerDir(dir, primary, owner);
@@ -30,11 +42,11 @@ export async function openUsers(
       provider: config.model.provider, modelId: config.model.id,
     }) : undefined;
     const generate = config.model
-      ? (instructions: string, input: string) => modelText(config.models, config.model, instructions, input)
+      ? (instructions: string, input: string) => useModel(() => modelText(config.models, config.model!, instructions, input))
       : undefined;
     const app = createHost({
       dir: data, owner, send: (body, uuid) => send(owner, body, uuid),
-      answer: chat?.answer, modelSetupNotice: config.notice,
+      answer: chat ? (question, id) => useModel(() => chat.answer(question, id)) : undefined, modelSetupNotice: config.notice,
       summarize: (messages, prefs) => summarize(messages, prefs, generate),
     });
     try {

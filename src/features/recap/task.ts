@@ -1,5 +1,6 @@
 import { defineTask } from '@earendil-works/pi-durable';
-import { nextMorning } from './time.ts';
+import { diagnostic } from '../../runtime/diagnostics.ts';
+import { DAY, nextMorning } from './time.ts';
 import type { recapService } from './service.ts';
 
 type Wake = { phase: 'wait'; at: number; attempt: number } | { phase: 'send'; at: number; attempt: number };
@@ -15,9 +16,11 @@ export function dailyTask(service: ReturnType<typeof recapService>) {
       },
       send: async (task, rt, context) => {
         const cp = task.state.checkpoint;
+        const day = service.dateFor(cp.at);
+        const fields = { day, ref: service.recapRef(day) };
         try { await service.deliver(cp.at, !task.input.demo && cp.attempt >= 2); }
         catch (err) {
-          console.error('Daily recap failed:', err instanceof Error ? err.message : 'unknown error');
+          diagnostic('recap.attempt.failed', { ...fields, attempt: cp.attempt + 1 });
           if (cp.attempt < 2 && !task.input.demo) {
             return rt.sleepUntil(rt.now() + 5 * 60_000, { ...cp, attempt: cp.attempt + 1 }, context);
           }
@@ -28,6 +31,8 @@ export function dailyTask(service: ReturnType<typeof recapService>) {
           return rt.commit(() => ({ status: 'terminal', outcome: { status: 'completed', result: null } }), context);
         }
         const next = nextMorning(rt.now());
+        const skipped = Math.max(0, Math.round((next - cp.at) / DAY) - 1);
+        if (skipped) diagnostic('recap.schedule.skipped', { ...fields, count: skipped });
         return rt.sleepUntil(next, { phase: 'send', at: next, attempt: 0 }, context);
       },
     },
