@@ -8,8 +8,9 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
     "test": "node --test tests/*.test.ts",
-    "typecheck": "tsc --skipLibCheck --noEmit --strict --allowImportingTsExtensions --target es2024 --module nodenext --types node src/main.ts src/chatgpt.ts tests/*.ts",
-    "chatgpt": "node --env-file-if-exists=.env src/chatgpt.ts"
+    "typecheck": "tsc --skipLibCheck --noEmit --strict --allowImportingTsExtensions --target es2024 --module nodenext --types node src/main.ts src/chatgpt.ts src/model-check.ts tests/*.ts",
+    "chatgpt": "node --env-file-if-exists=.env src/chatgpt.ts",
+    "model:check": "node --env-file-if-exists=.env src/model-check.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.7.0",

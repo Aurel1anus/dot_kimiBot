@@ -1,8 +1,10 @@
 import { createModels, type Models } from '@earendil-works/pi-ai/models';
+import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { authDir, chatGptAuth, PROVIDER } from './chatgpt-auth.ts';
 
 export const DEFAULT_CHATGPT_MODEL = 'gpt-5.4-mini';
+export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
 export function subscriptionModels(auth: ReturnType<typeof chatGptAuth>) {
   const models = createModels({ credentials: auth.credentials });
@@ -30,7 +32,20 @@ export async function modelConfig(env = process.env) {
     }
     return { mode, models, model: selectModel(models, env.OPENAI_MODEL || DEFAULT_CHATGPT_MODEL), notice: undefined } as const;
   }
-  if (mode !== 'api-key') throw Error('MODEL_AUTH must be off, api-key, or chatgpt.');
+  if (mode === 'deepseek') {
+    const key = env.DEEPSEEK_API_KEY?.trim();
+    if (!key) throw Error('DeepSeek mode needs DEEPSEEK_API_KEY.');
+    const models = createModels({ authContext: {
+      env: async name => name === 'DEEPSEEK_API_KEY' ? key : undefined,
+      fileExists: async () => false,
+    } });
+    const provider = deepseekProvider();
+    models.setProvider(provider);
+    const model = models.getModel(provider.id, env.DEEPSEEK_MODEL?.trim() || DEFAULT_DEEPSEEK_MODEL);
+    if (!model) throw Error('DEEPSEEK_MODEL is not available in the installed Pi catalog.');
+    return { mode, models, model, notice: undefined } as const;
+  }
+  if (mode !== 'api-key') throw Error('MODEL_AUTH must be off, api-key, chatgpt, or deepseek.');
   if (!env.OPENAI_API_KEY || !env.OPENAI_MODEL) throw Error('API-key mode needs OPENAI_API_KEY and OPENAI_MODEL.');
   const models = createModels();
   models.setProvider(openaiProvider());
