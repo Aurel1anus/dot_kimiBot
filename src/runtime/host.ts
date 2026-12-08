@@ -17,6 +17,7 @@ export function createHost(opts: {
   send: (body: string, uuid: string) => Promise<void>;
   answer?: (question: string, requestId: string) => Promise<string>;
   modelSetupNotice?: string;
+  taskCommand?: (text: string) => Promise<string | undefined>;
   summarize: (messages: RecapMessage[], prefs: Preference[]) => Promise<string>;
 }) {
   mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
@@ -31,6 +32,16 @@ export function createHost(opts: {
     daily: dailyTask(recap),
     close: () => db.close(),
     async receive({ id, sentAt, text }: Input) {
+      const taskReply = await opts.taskCommand?.(text);
+      if (taskReply !== undefined) {
+        const uuid = createHash('sha256').update('task-command:' + opts.owner + ':' + id).digest('hex').slice(0, 40);
+        const ref = messageRef(id);
+        try {
+          await opts.send(taskReply, uuid);
+          diagnostic('watch.command.accepted', { ref });
+        } catch { diagnostic('watch.command.unconfirmed', { ref }); }
+        return;
+      }
       const command = memory.handle(id, text);
       if (!command) {
         chat.enqueue(id, text.replace(/^问\s+(?=\S)/u, ''), sentAt);
