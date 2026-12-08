@@ -123,3 +123,33 @@ tests/                      无账号的跨进程测试
 日报保存发送正文，重试沿用同一个飞书 UUID。飞书只保证 1 小时窗口内的 UUID 去重；超过项目设定的 55 分钟保守窗口且结果不明时不补发。记忆指令防止同一事件重复修改；如果保存成功但飞书确认消息没发到，可用「查看记忆」确认。本地测试未连接真实飞书和模型。
 
 问答使用飞书消息 ID 对事件去重，回复沿用固定 UUID。若确认不了飞书是否收到，本版不盲目重发，用户可以重新提问。
+
+## 稳定性与排障
+
+- 普通问答仍不需要前缀。模型失败会给出分类提示；已收到而没答的普通问题进入当前用户的待答队列。发送 `查看待答` 看最近 24 小时的数量；发送 `继续待答` 才把最多 10 条重新入队。模型恢复后的首次正常问答可以提示尚有待答，不会自动补发。旧版本已经处理结束的失败消息不追溯。
+- 问答用 Pi 的有限重试：临时传输或限流失败最多重试一次；每次模型请求设置超时，避免流持续挂起。发现欠费、鉴权或模型配置错误后，同一运行进程暂停向该模型发请求约一分钟。不要连续发送「继续待答」来探测故障，恢复后再继续。
+- 飞书拒绝发送和发送结果不明会单独记录；**已生成但发送失败不进入待答**，避免重复回答或重复发送。回顾保持原有的重试窗口和 UUID，不会把聊天原文当失败回退。
+- 日志不含聊天内容、Open ID、API 密钥或上游原始错误。每次启动有 `instance`、`pid`、版本、模式和数据目录；问答用同一个 `ref` 串起 `feishu.received`、`chat.queued`、`chat.model.*`、`chat.send.*`。飞书确认接收 API 请求记作 `accepted`，不表示用户已读。
+
+```bash
+sudo journalctl -u dot-kimibot -b -n 100 --no-pager
+systemctl list-unit-files --type=service | grep -Ei 'kimi|feishu|lark'
+```
+
+同一个飞书应用只保留一个部署。退役前核对服务名与工作目录，再对**旧服务**执行 `systemctl disable --now <旧服务名>`；只执行 `stop` 不会取消开机自启。非白名单或不支持的消息只记 `feishu.ignored`；断线期间未收到的事件不会主动从飞书历史回捞。回顾没发时看 `recap.empty`、`recap.model.failed`、`recap.send.*` 和 `recap.schedule.skipped` 区分原因；目前这些异常写本地日志，没有外部告警。
+
+### 备份与恢复演练
+
+先核对启动日志的 `data_dir`；若用了多供应商，备份 **根 `DATA_DIR`**，不是其中一个供应商子目录。以 ECS 已配置的 `/var/lib/dot-kimibot/data` 为例，在维护窗口停服务后以 root 执行，归档存到私有目录：
+
+```bash
+sudo bash -c '
+  set -eu
+  umask 077
+  systemctl stop dot-kimibot
+  trap "systemctl start dot-kimibot" EXIT
+  tar -C /var/lib/dot-kimibot -czf "/root/kimibot-data-$(date +%Y%m%d-%H%M%S).tar.gz" data
+'
+```
+
+演练时解压到独立目录，保留权限，先用 SQLite 的 `PRAGMA quick_check` 检查文件；用测试账号或模拟发送器验证问答队列、记忆和回顾调度，不用同一个飞书应用启动第二个实例。真的要恢复时，先停服务并保留当前目录作为回滚点，再切换到已验证的备份。生产目录、`.env` 和 ChatGPT 授权不要相互覆盖；上面的数据归档不包含单独存放的环境变量和登录文件。

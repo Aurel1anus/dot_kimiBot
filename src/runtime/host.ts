@@ -10,6 +10,7 @@ import { dailyTask } from '../features/recap/task.ts';
 import { type RecapMessage, transcriptRepo } from '../features/recap/transcript.ts';
 import { memoryRepo, type Preference } from '../features/memory/repo.ts';
 import { memoryService } from '../features/memory/service.ts';
+import { diagnostic, messageRef } from './diagnostics.ts';
 
 export function createHost(opts: {
   dir: string; owner: string;
@@ -37,8 +38,11 @@ export function createHost(opts: {
       }
       if (command.reply) {
         const uuid = createHash('sha256').update('memory:' + opts.owner + ':' + id).digest('hex').slice(0, 40);
-        try { await opts.send(command.reply, uuid); }
-        catch { console.error('Memory command saved/processed; reply could not be confirmed.'); }
+        const ref = messageRef(id);
+        try {
+          await opts.send(command.reply, uuid);
+          diagnostic('memory.send.accepted', { ref });
+        } catch { diagnostic('memory.send.unconfirmed', { ref }); }
       }
     },
   };

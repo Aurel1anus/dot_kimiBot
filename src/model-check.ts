@@ -1,3 +1,4 @@
+import { modelFault, modelNotice } from './adapters/model-fault.ts';
 import { modelConfig, modelText } from './adapters/model.ts';
 
 async function check() {
@@ -7,7 +8,8 @@ async function check() {
   await modelText(config.models, config.model, 'Reply with OK only.', 'Connection test.');
   console.log('模型调用成功：' + config.model.id + '（' + (Date.now() - started) + ' ms）');
 }
-void check().catch(() => {
-  console.error('模型调用失败。请在服务运行用户和同样的网络环境下检查模型配置、余额或订阅状态。');
+void check().catch((error: unknown) => {
+  const kind = modelFault(error);
+  console.error('模型调用失败 [' + kind + ']：' + modelNotice[kind]);
   process.exitCode = 1;
 });
