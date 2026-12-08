@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-test('Pi persists sleeping task across processes and delivers exactly one demo digest', () => {
+test('Pi persists sleeping task across processes and delivers exactly one demo recap', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-ideas-'));
   try {
     const run = (mode: string) => {
@@ -30,7 +30,8 @@ test('Pi persists sleeping task across processes and delivers exactly one demo d
     assert.equal(resumed.match(/DEMO SEND/g)?.length, 1, resumed);
     assert.match(resumed, /做一个只在飞书里收灵感的机器人/);
     assert.match(resumed, /把灵感按主题整理，不编造细节/);
-    assert.doesNotMatch(resumed, /该用哪种数据库|触发测试故障|重复的问答事件|重复事件|今天的灵感|其他用户|按主题分组|记住|忘掉|英文|小王|未经授权/);
+    assert.match(resumed, /该用哪种数据库/);
+    assert.doesNotMatch(resumed, /重复的问答事件|重复事件|今天的灵感|其他用户|按主题分组|记住|忘掉|英文|小王|未经授权/);
     assert.match(resumed, /"scope":"ideas.digest","key":"格式","value":"每组至多三条"/);
     assert.doesNotMatch(run('demo-run'), /DEMO SEND|追问：跨机器/);
     console.log(seeded.trim(), '\n' + resumed.trim());

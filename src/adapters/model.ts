@@ -26,7 +26,7 @@ export async function modelConfig(env = process.env) {
     const auth = chatGptAuth(authDir(env));
     const models = subscriptionModels(auth);
     if (!(await auth.credentials.read(PROVIDER))) {
-      return { mode, notice: '还没连接 ChatGPT 订阅。请在终端完成 ChatGPT 登录后重启。灵感记录和原文晨报不受影响。' } as const;
+      return { mode, notice: '还没连接 ChatGPT 订阅。请在终端完成 ChatGPT 登录后重启。' } as const;
     }
     return { mode, models, model: selectModel(models, env.OPENAI_MODEL || DEFAULT_CHATGPT_MODEL), notice: undefined } as const;
   }

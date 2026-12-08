@@ -64,7 +64,7 @@ test('persisted subscription refreshes once across two stores; Q&A and digest us
     try {
       const [answer, digest] = await Promise.all([
         chat.answer('问答专用', 'test-question'),
-        summarize(['日报专用'], [], (instructions, input) => modelText(b.models, b.model, instructions, input), true),
+        summarize([{ role: 'user', text: '日报专用' }], [], (instructions, input) => modelText(b.models, b.model, instructions, input)),
       ]);
       assert.equal(answer, fakeText);
       assert.equal(digest, fakeText);
@@ -91,8 +91,18 @@ test('persisted subscription refreshes once across two stores; Q&A and digest us
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('an unavailable subscription still produces a clearly labelled original-text digest', async () => {
-  const content = await summarize(['灵感一'], [], async () => { throw Error('unavailable'); }, true);
-  assert.match(content, /暂不可用/);
-  assert.match(content, /1\. 灵感一/);
+test('long recaps include the last turns and do not substitute original text on failure', async () => {
+  const input = [
+    { role: 'user', text: 'a'.repeat(24_000) },
+    { role: 'assistant', text: '最后的决定' },
+  ] as const;
+  const requests: string[] = [];
+  const content = await summarize(input, [], async (_instructions, json) => {
+    requests.push(json);
+    return '简短回顾';
+  });
+  assert.equal(content, '简短回顾');
+  assert.ok(requests.length >= 3);
+  assert.ok(requests.at(-2)?.includes('最后的决定'));
+  await assert.rejects(summarize(input, [], async () => { throw Error('unavailable'); }), /unavailable/);
 });

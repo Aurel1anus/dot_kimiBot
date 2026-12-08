@@ -3,8 +3,8 @@ import { createModels } from '@earendil-works/pi-ai/models';
 import { createRegistry, defineDoc, defineExtension, Harness, type TaskId } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { join } from 'node:path';
-import { nextMorning } from '../features/ideas/time.ts';
-import type { dailyTask } from '../features/ideas/task.ts';
+import { nextMorning } from '../features/recap/time.ts';
+import type { dailyTask } from '../features/recap/task.ts';
 
 const Schedule = defineDoc<{ id?: TaskId }>({
   kind: 'ideas.schedule', version: 1, scope: 'conversation',
