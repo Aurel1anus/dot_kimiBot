@@ -29,6 +29,7 @@ export function createHost(opts: {
   const chat = chatService(db, opts.owner, transcript, opts.send, opts.answer, opts.modelSetupNotice);
   return {
     chat,
+    readPreference: memory.readPreference,
     daily: dailyTask(recap),
     close: () => db.close(),
     async receive({ id, sentAt, text }: Input) {
