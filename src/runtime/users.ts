@@ -11,6 +11,10 @@ import { openChat } from '../features/chat/model.ts';
 import { releaseTask } from '../features/tasks/release.ts';
 import { releaseWatches } from '../features/tasks/service.ts';
 import { personalTools } from '../features/tasks/tools.ts';
+import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search';
+import { codeMode } from '../features/tools/codemode.ts';
+import { codingEnvironment, codingTools } from '../features/tools/coding.ts';
+import { createFeishuTools } from '../features/tools/feishu.ts';
 import { createHost } from './host.ts';
 import { openRuntime } from './pi.ts';
 
@@ -47,14 +51,27 @@ export async function openUsers(
     let runtime: Awaited<ReturnType<typeof openRuntime>> | undefined;
     let watch: ReturnType<typeof releaseWatches>;
     const deliver = (body: string, uuid: string) => send(owner, body, uuid);
+    const feishuTools = createFeishuTools(owner, send);
+    const code = config.model ? codeMode() : undefined;
     const generate = config.model
       ? (instructions: string, input: string) => useModel(() => modelText(config.models, config.model!, instructions, input))
       : undefined;
     const app = createHost({
       dir: data, owner, send: deliver,
-      answer: config.model ? (question, id) => useModel(() => chat!.answer(question, id)) : undefined,
+      answer: config.model ? async (question, id) => {
+        try {
+          const reply = await useModel(() => chat!.answer(question, id));
+          const preview = feishuTools.takePreviews();
+          return preview ? reply + '\n\n' + preview : reply;
+        } catch (error) {
+          feishuTools.discardPreviews();
+          throw error;
+        }
+      } : undefined,
       modelSetupNotice: config.notice,
       async taskCommand(text) {
+        const draft = /^确认发送\s+([a-f0-9]{16})$/iu.exec(text);
+        if (draft) return feishuTools.confirm(draft[1]!);
         if (text === '查看任务') return watch.list();
         const match = /^(确认任务|取消任务)\s+#?([a-f0-9]{10})$/u.exec(text);
         if (!match) return;
@@ -69,7 +86,11 @@ export async function openUsers(
       if (config.model) {
         chat = await openChat(data, owner, config.models, {
           provider: config.model.provider, modelId: config.model.id,
-        }, personalTools(mcp, watch));
+        }, {
+          extensions: [codingTools, code!.extension, createToolSearchExtension(),
+            ...personalTools(mcp, watch), feishuTools.extension],
+          env: codingEnvironment(data),
+        });
       }
       return {
         receive: app.receive,
@@ -77,12 +98,13 @@ export async function openUsers(
         async close() {
           app.chat.stop();
           await Promise.all([pi.close(ctx), chat?.close()]);
+          await code?.close();
           await app.chat.idle();
           app.close();
         },
       };
     } catch (error) {
-      await Promise.allSettled([runtime?.pi.close(ctx), chat?.close()]);
+      await Promise.allSettled([runtime?.pi.close(ctx), chat?.close(), code?.close()]);
       app.close();
       throw error;
     }
