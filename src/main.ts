@@ -26,7 +26,7 @@ const generate = config.model
   : undefined;
 const app = createHost({
   dir, owner, send: channel.send, answer: chat?.answer, modelSetupNotice: config.notice,
-  summarize: (notes, prefs) => summarize(notes, prefs, generate, config.mode === 'chatgpt'),
+  summarize: (messages, prefs) => summarize(messages, prefs, generate),
 });
 const { pi } = await openRuntime(dir, app.daily, false);
 await channel.start(app.receive);
@@ -41,4 +41,4 @@ process.once('SIGINT', () => { void stop().catch(console.error); });
 process.once('SIGTERM', () => { void stop().catch(console.error); });
 pi.resume();
 app.chat.start();
-console.log('Listening for Feishu private text messages; digest at 08:00 Asia/Shanghai.');
+console.log('Listening for Feishu private text messages; conversation recap at 08:00 Asia/Shanghai.');

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { authorizedInput } from '../src/channels/feishu.ts';
 import { createHost } from '../src/runtime/host.ts';
 import { openRuntime } from '../src/runtime/pi.ts';
-import { dayStart, DAY } from '../src/features/ideas/time.ts';
+import { dayStart, DAY } from '../src/features/recap/time.ts';
 
 const mode = process.argv[2];
 const owner = 'demo-user';
@@ -21,7 +21,7 @@ faux.setResponses(mode === 'demo-seed' ? [fauxAssistantMessage('第一轮：先�
     if (!previous.includes('该用哪种数据库') || !previous.includes('第一轮：先用 SQLite')) {
       throw Error('Missing previous chat turn after restart');
     }
-    if (/飞书里收灵感|每组至多三条/.test(previous)) throw Error('Ideas or memory leaked into chat');
+    if (/每组至多三条/.test(previous)) throw Error('Memory leaked into chat');
     return fauxAssistantMessage('追问：跨机器再考虑 PostgreSQL。');
   },
 ]);
@@ -29,11 +29,11 @@ const model = await openChat(dir, owner, models, { provider: 'faux', modelId: 'f
 const app = createHost({
   dir, owner,
   answer: async (question, requestId) => {
-    if (question === '触发测试故障') throw Error('Synthetic model failure');
+    if (question !== '该用哪种数据库' && question !== '什么时候需要换？') throw Error('Synthetic model failure');
     return model.answer(question, requestId);
   },
-  send: async body => { console.log((body.includes(' 灵感日报') ? 'DEMO SEND\n' : 'REPLY ') + body); },
-  summarize: async (notes, prefs) => JSON.stringify({ notes, prefs }),
+  send: async body => { console.log((body.includes(' 对话回顾') ? 'DEMO SEND\n' : 'REPLY ') + body); },
+  summarize: async (messages, prefs) => JSON.stringify({ messages, prefs }),
 });
 const { pi, id } = await openRuntime(dir, app.daily, true, mode === 'demo-run');
 try {
@@ -47,9 +47,9 @@ try {
       }, owner);
       if (input) await app.receive(input);
     }
-    await simulate('chat-1', '问 该用哪种数据库');
+    await simulate('chat-1', '该用哪种数据库');
     await simulate('chat-1', '问 重复的问答事件');
-    await simulate('chat-fail', '问 触发测试故障');
+    await simulate('chat-fail', '触发测试故障');
     await simulate('idea-1', '做一个只在飞书里收灵感的机器人');
     await simulate('idea-1', '重复事件不应覆盖');
     await simulate('idea-2', '把灵感按主题整理，不编造细节');
@@ -73,7 +73,7 @@ try {
     if ((await pi.getTask(id, ctx))?.state.status !== 'sleeping') throw Error('Task never reached sleeping');
     console.log('DEMO SLEEPING ' + id);
   } else {
-    await app.receive({ id: 'chat-2', text: '问 什么时候需要换？', sentAt: Date.now() });
+    await app.receive({ id: 'chat-2', text: '什么时候需要换？', sentAt: Date.now() });
     await app.chat.idle();
     const record = await pi.waitForTask(id, ctx);
     if (record.state.outcome.status !== 'completed') throw Error('Demo did not finish');

@@ -1,10 +1,11 @@
 import { defineTask } from '@earendil-works/pi-durable';
 import { nextMorning } from './time.ts';
-import type { ideaService } from './service.ts';
+import type { recapService } from './service.ts';
 
 type Wake = { phase: 'wait'; at: number; attempt: number } | { phase: 'send'; at: number; attempt: number };
-export function dailyTask(service: ReturnType<typeof ideaService>) {
+export function dailyTask(service: ReturnType<typeof recapService>) {
   return defineTask<{ at: number; demo: boolean }, Wake, null>({
+    // Persisted task kind and checkpoint format must survive the upgrade.
     name: 'ideas.daily', version: 1,
     initial: input => ({ phase: 'wait', at: input.at, attempt: 0 }),
     phases: {
@@ -14,9 +15,9 @@ export function dailyTask(service: ReturnType<typeof ideaService>) {
       },
       send: async (task, rt, context) => {
         const cp = task.state.checkpoint;
-        try { await service.deliver(cp.at); }
+        try { await service.deliver(cp.at, !task.input.demo && cp.attempt >= 2); }
         catch (err) {
-          console.error('Daily digest failed:', err instanceof Error ? err.message : 'unknown error');
+          console.error('Daily recap failed:', err instanceof Error ? err.message : 'unknown error');
           if (cp.attempt < 2 && !task.input.demo) {
             return rt.sleepUntil(rt.now() + 5 * 60_000, { ...cp, attempt: cp.attempt + 1 }, context);
           }

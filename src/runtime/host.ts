@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Input } from '../channels/feishu.ts';
 import { chatService } from '../features/chat/service.ts';
-import { ideaRepo } from '../features/ideas/repo.ts';
-import { ideaService } from '../features/ideas/service.ts';
-import { dailyTask } from '../features/ideas/task.ts';
+import { recapRepo } from '../features/recap/repo.ts';
+import { recapService } from '../features/recap/service.ts';
+import { dailyTask } from '../features/recap/task.ts';
+import { type RecapMessage, transcriptRepo } from '../features/recap/transcript.ts';
 import { memoryRepo, type Preference } from '../features/memory/repo.ts';
 import { memoryService } from '../features/memory/service.ts';
 
@@ -15,22 +16,23 @@ export function createHost(opts: {
   send: (body: string, uuid: string) => Promise<void>;
   answer?: (question: string, requestId: string) => Promise<string>;
   modelSetupNotice?: string;
-  summarize: (notes: string[], prefs: Preference[]) => Promise<string>;
+  summarize: (messages: RecapMessage[], prefs: Preference[]) => Promise<string>;
 }) {
   mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(opts.dir, 'inbox.sqlite'));
+  db.exec('PRAGMA journal_mode = WAL');
   const memory = memoryService(memoryRepo(db, opts.owner));
-  const ideas = ideaService(ideaRepo(db, opts.owner), opts.owner, memory.digestPreferences, opts.summarize, opts.send);
-  const chat = chatService(db, opts.owner, opts.send, opts.answer, opts.modelSetupNotice);
+  const transcript = transcriptRepo(db, opts.owner);
+  const recap = recapService(recapRepo(db, opts.owner), transcript, opts.owner, memory.digestPreferences, opts.summarize, opts.send);
+  const chat = chatService(db, opts.owner, transcript, opts.send, opts.answer, opts.modelSetupNotice);
   return {
     chat,
-    daily: dailyTask(ideas),
+    daily: dailyTask(recap),
     close: () => db.close(),
     async receive({ id, sentAt, text }: Input) {
       const command = memory.handle(id, text);
       if (!command) {
-        if (/^问(?:\s|$)/u.test(text)) chat.enqueue(id, text.slice(1).trim());
-        else ideas.add(id, sentAt, text);
+        chat.enqueue(id, text.replace(/^问\s+(?=\S)/u, ''), sentAt);
         return;
       }
       if (command.reply) {

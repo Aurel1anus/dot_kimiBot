@@ -1,32 +1,39 @@
 import { createHash } from 'node:crypto';
 import { DAY, dateLabel, dayStart } from './time.ts';
-import type { ideaRepo } from './repo.ts';
+import type { recapRepo } from './repo.ts';
+import type { RecapMessage, transcriptRepo } from './transcript.ts';
 import type { Preference } from '../memory/repo.ts';
 
-export function ideaService(
-  repo: ReturnType<typeof ideaRepo>,
+export function recapService(
+  repo: ReturnType<typeof recapRepo>,
+  transcript: ReturnType<typeof transcriptRepo>,
   owner: string,
   preferences: () => Preference[],
-  summarizeNotes: (notes: string[], prefs: Preference[]) => Promise<string>,
+  summarize: (messages: RecapMessage[], prefs: Preference[]) => Promise<string>,
   send: (body: string, uuid: string) => Promise<void>,
 ) {
   const dateFor = (at: number) => dateLabel(dayStart(at) - DAY);
   return {
-    add: repo.add,
     markUncertain(at: number) {
       const day = dateFor(at);
       if (repo.delivery(day)?.first_attempt != null) repo.status(day, 'unknown');
     },
-    async deliver(at: number) {
+    async deliver(at: number, lastAttempt = false) {
       const end = dayStart(at);
       const day = dateFor(at);
+      transcript.prune(end - 30 * DAY);
       let delivery = repo.delivery(day);
       if (delivery && delivery.status !== 'pending') return;
       if (!delivery) {
-        const notes = repo.notes(end - DAY, end);
-        if (!notes.length) return;
-        const body = day + ' 灵感日报\n\n' + await summarizeNotes(notes, preferences());
-        repo.insert(day, body);
+        const messages = transcript.read(end - DAY, end);
+        if (!messages.length) return;
+        let summary: string;
+        try { summary = await summarize(messages, preferences()); }
+        catch (error) {
+          if (!lastAttempt) throw error;
+          summary = '今天没能生成对话回顾。不会把聊天原文直接推送。';
+        }
+        repo.insert(day, day + ' 对话回顾\n\n' + summary);
         delivery = repo.delivery(day)!;
       }
       if (delivery.first_attempt !== null && Date.now() - delivery.first_attempt >= 55 * 60_000) {
