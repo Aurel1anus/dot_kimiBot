@@ -67,6 +67,26 @@ npm test
 仍支持旧的 OpenAI API Key 配置：`MODEL_AUTH=api-key`，设置 `OPENAI_API_KEY` 和 `OPENAI_MODEL`。不指定 `MODEL_AUTH` 时保留旧版默认行为：有 Key 就走 API Key，否则不启用模型。订阅模式不会自动回退到收费 API Key。
 
 
+## 让第二个用户也用同一个 Bot
+
+保留原来的 `FEISHU_OWNER_OPEN_ID`，在 ECS 的 `.env` 加 `FEISHU_ADDITIONAL_OPEN_IDS=对方的open_id`（多个 ID 用英文逗号），然后重启服务。对方必须能在飞书使用此应用，且这个 ID 必须来自同一个飞书应用。只允许白名单用户的私聊文本，不接群聊。
+
+原用户继续用已有数据，其他人从空白开始。每人独立存放 Pi 会话、显式记忆、对话回顾和定时任务；回复和回顾只发给该用户本人。所有人仍共用同一个模型账号和额度。同一进程内的数据隔离不等于服务器管理员无法读取数据。删掉白名单中的用户并重启后不再接收或推送，其旧数据不会自动删除。
+
+## 切换 DeepSeek 做对比
+
+按 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 申请自己的 API Key，只在服务器保存，不要发给机器人或提交到 Git。切换是整个服务生效，不是用户在飞书里发指令：
+
+```dotenv
+MODEL_AUTH=deepseek
+DEEPSEEK_API_KEY=你的密钥
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+如果 ECS 的 systemd 单元里已有 `Environment=MODEL_AUTH=chatgpt`，也要在那里把 `MODEL_AUTH` 改为 `deepseek`（不要把 Key 放进单元文本）。修改过单元才需要 `sudo systemctl daemon-reload`，再执行 `sudo systemctl restart dot-kimibot`。如果服务已经启用 Node 的环境代理，想比较直连时，把 `api.deepseek.com` 追加到已有 `NO_PROXY` 中，保留原来的域名。
+
+DeepSeek 模式单独放到 `DATA_DIR/providers/deepseek`，不会读或发送原 ChatGPT 模式的聊天、记忆与回顾；切回 `MODEL_AUTH=chatgpt` 后接回原数据。不自动切换供应商；DeepSeek 调用走自己的 API 账单。切换后先发不含隐私的测试消息，或运行 `npm run model:check` 检查当前模型：该命令只发送固定测试句，不读取对话。命令行与 systemd 的模型和网络变量应保持一致，验证直连与否以实际服务配置为准。
+
 ## 三条记忆指令
 
 在同一个机器人私聊里发送：
@@ -85,6 +105,7 @@ npm test
 src/main.ts                  配置、组装、启动
 src/channels/feishu.ts       事件过滤、接收、发送
 src/runtime/host.ts          区分显式记忆指令和普通对话
+src/runtime/users.ts         按白名单用户绑定会话、数据目录和推送对象
 src/runtime/pi.ts            打开 Harness，恢复或登记日报任务
 src/features/recap/          按日读取对话、发送记录与 Pi 定时任务
 src/features/chat/           Pi 问答会话、SQLite 待回复任务

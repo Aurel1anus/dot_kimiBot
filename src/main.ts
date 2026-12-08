@@ -1,11 +1,7 @@
-import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context';
-import { mkdirSync } from 'node:fs';
-import { modelConfig, modelText } from './adapters/model.ts';
-import { openChat } from './features/chat/model.ts';
-import { summarize } from './adapters/summarizer.ts';
+import { join } from 'node:path';
+import { modelConfig } from './adapters/model.ts';
 import { feishu } from './channels/feishu.ts';
-import { createHost } from './runtime/host.ts';
-import { openRuntime } from './runtime/pi.ts';
+import { allowedOwners, openUsers } from './runtime/users.ts';
 
 const env = (name: string) => {
   const value = process.env[name];
@@ -13,32 +9,26 @@ const env = (name: string) => {
   return value;
 };
 
-const owner = env('FEISHU_OWNER_OPEN_ID');
-const dir = process.env.DATA_DIR || './data';
+const primary = env('FEISHU_OWNER_OPEN_ID').trim();
+if (!primary) throw Error('Missing FEISHU_OWNER_OPEN_ID');
+const owners = allowedOwners(primary, process.env.FEISHU_ADDITIONAL_OPEN_IDS);
 const config = await modelConfig();
-const channel = feishu({ appId: env('FEISHU_APP_ID'), appSecret: env('FEISHU_APP_SECRET') }, owner);
-mkdirSync(dir, { recursive: true, mode: 0o700 });
-const chat = config.model ? await openChat(dir, owner, config.models, {
-  provider: config.model.provider, modelId: config.model.id,
-}) : undefined;
-const generate = config.model
-  ? (instructions: string, input: string) => modelText(config.models, config.model, instructions, input)
-  : undefined;
-const app = createHost({
-  dir, owner, send: channel.send, answer: chat?.answer, modelSetupNotice: config.notice,
-  summarize: (messages, prefs) => summarize(messages, prefs, generate),
-});
-const { pi } = await openRuntime(dir, app.daily, false);
-await channel.start(app.receive);
+const base = process.env.DATA_DIR || './data';
+// A comparison run starts fresh: never forward the existing ChatGPT transcript to DeepSeek.
+const dir = config.mode === 'deepseek' ? join(base, 'providers', 'deepseek') : base;
+const channel = feishu({ appId: env('FEISHU_APP_ID'), appSecret: env('FEISHU_APP_SECRET') }, owners);
+const users = await openUsers(dir, primary, owners, config, channel.send);
+try { await channel.start(users.receive); }
+catch (error) { await users.close(); throw error; }
+let stopping = false;
 const stop = async () => {
+  if (stopping) return;
+  stopping = true;
   channel.stop();
-  app.chat.stop();
-  await Promise.all([pi.close(ctx), chat?.close()]);
-  await app.chat.idle();
-  app.close();
+  await users.close();
 };
 process.once('SIGINT', () => { void stop().catch(console.error); });
 process.once('SIGTERM', () => { void stop().catch(console.error); });
-pi.resume();
-app.chat.start();
-console.log('Listening for Feishu private text messages; conversation recap at 08:00 Asia/Shanghai.');
+users.start();
+console.log('Listening for Feishu private text; users: ' + owners.size + '; model: ' +
+  (config.model?.id ?? 'off') + '; recap at 08:00 Asia/Shanghai.');

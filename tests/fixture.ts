@@ -44,7 +44,7 @@ try {
         sender: { sender_type: 'user', sender_id: { open_id: from } },
         message: { chat_type: 'p2p', message_type: 'text', content: JSON.stringify({ text }),
           create_time: String(sentAt), message_id: id },
-      }, owner);
+      }, new Set([owner]));
       if (input) await app.receive(input);
     }
     await simulate('chat-1', '该用哪种数据库');
