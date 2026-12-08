@@ -17,12 +17,14 @@ export function memoryRepo(db: DatabaseSync, owner: string) {
   `);
   const listAll = db.prepare('SELECT scope,key,value FROM memories WHERE owner=? ORDER BY scope,key');
   const listScope = db.prepare('SELECT scope,key,value FROM memories WHERE owner=? AND scope=? ORDER BY key');
+  const get = db.prepare('SELECT value FROM memories WHERE owner=? AND scope=? AND key=?');
   const set = db.prepare(`INSERT INTO memories VALUES (?,?,?,?,?)
     ON CONFLICT(owner,scope,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`);
   const remove = db.prepare('DELETE FROM memories WHERE owner=? AND scope=? AND key=?');
   const receipt = db.prepare('INSERT OR IGNORE INTO memory_commands VALUES (?,?)');
   return {
     list: (scope?: Scope) => (scope ? listScope.all(owner, scope) : listAll.all(owner)) as Preference[],
+    get: (scope: Scope, key: string) => (get.get(owner, scope, key) as { value: string } | undefined)?.value,
     set: (scope: Scope, key: string, value: string) => set.run(owner, scope, key, value, Date.now()),
     remove: (scope: Scope, key: string) => remove.run(owner, scope, key).changes > 0,
     once<T>(messageId: string, apply: () => T): T | undefined {

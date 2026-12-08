@@ -11,8 +11,13 @@ function target(text: string) {
     ? { scope, key } : undefined;
 }
 
+export function validPreferenceKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && key.length <= 40 && !/[\s/=＝\p{Cc}\p{Cf}]/u.test(key);
+}
+
 export function memoryService(repo: ReturnType<typeof memoryRepo>) {
   return {
+    readPreference: (key: string) => validPreferenceKey(key) ? repo.get('global', key) : undefined,
     digestPreferences: () => repo.list('ideas.digest'),
     handle(messageId: string, text: string): { reply?: string } | undefined {
       if (!/^(?:记住|忘掉)(?:\s|$)/u.test(text) && text !== '查看记忆') return;

@@ -1,7 +1,10 @@
 import { defineDoc } from '@earendil-works/pi-durable';
-import { validRepository } from '../../adapters/mcp.ts';
+import { publicPage, validRepository } from '../../adapters/mcp.ts';
+import { validPreferenceKey } from '../memory/service.ts';
 
-export type MonitorSpec = { type: 'monitor'; name: string; source: 'github'; target: string; interval_seconds: number; condition: 'new_release'; notify: 'feishu'; tag_prefix?: string };
+export type GithubMonitorSpec = { type: 'monitor'; name: string; source: 'github'; target: string; interval_seconds: number; condition: 'new_release'; notify: 'feishu'; tag_prefix?: string };
+export type WebMonitorSpec = { type: 'monitor'; name: string; source: 'firecrawl'; target: string; interval_seconds: number; condition: 'new_matching_entries'; notify: 'feishu'; keyword: string; preference_key?: string };
+export type MonitorSpec = GithubMonitorSpec | WebMonitorSpec;
 export type ReminderSpec = { type: 'reminder'; name: string; at: number; text: string; notify: 'feishu' };
 export type EventSpec = { type: 'event_wait'; name: string; event_key: string; text: string; notify: 'feishu' };
 export type TaskSpec = MonitorSpec | ReminderSpec | EventSpec;
@@ -48,6 +51,20 @@ export function parseSpec(raw: Record<string, unknown>, now = Date.now()): TaskS
   if (raw.notify !== undefined && raw.notify !== 'feishu') throw new TaskValidationError('目前只支持飞书私聊通知。');
   const name = cleanText(raw.name, 80);
   if (raw.type === 'monitor') {
+    if (raw.source === 'firecrawl') {
+      if (raw.condition !== 'new_matching_entries' || !interval(raw.interval_seconds))
+        throw new TaskValidationError('网页监控只支持匹配关键词的新增条目，间隔须为 300 至 86400 秒。');
+      let target: string;
+      try { target = publicPage(String(raw.target ?? '')); }
+      catch { throw new TaskValidationError('请选择不含凭证的公开 HTTPS 页面。'); }
+      const keyword = cleanText(raw.keyword, 40);
+      if (/[\r\n]/u.test(keyword)) throw new TaskValidationError('关键词只能是一行。');
+      if (raw.preference_key !== undefined && !validPreferenceKey(raw.preference_key))
+        throw new TaskValidationError('只可绑定一个明确保存的全局偏好键。');
+      return { type: 'monitor', name, source: 'firecrawl', target, interval_seconds: raw.interval_seconds,
+        condition: 'new_matching_entries', notify: 'feishu', keyword,
+        ...(typeof raw.preference_key === 'string' ? { preference_key: raw.preference_key } : {}) };
+    }
     if (raw.source !== 'github' || raw.condition !== 'new_release' ||
         typeof raw.target !== 'string' || !validRepository(raw.target.trim())) {
       throw new TaskValidationError('监控支持公开 GitHub 仓库的正式 Release（source=github、condition=new_release）。');
@@ -66,4 +83,12 @@ export function parseSpec(raw: Record<string, unknown>, now = Date.now()): TaskS
     return { type: 'event_wait', name, event_key: raw.event_key, text: cleanText(raw.text, 600), notify: 'feishu' };
   }
   throw new TaskValidationError('任务类型必须是 monitor、reminder 或 event_wait。');
+}
+
+/** The task trial cannot be redirected by model-generated tool arguments. */
+export function suppliedWebScope(question: string, spec: WebMonitorSpec) {
+  if (!question.includes(spec.keyword) || (spec.preference_key && !question.includes(spec.preference_key))) return false;
+  return (question.match(/https:\/\/[^\s<>"'，。！？；、）】）》]+/gu) ?? []).some(candidate => {
+    try { return publicPage(candidate.replace(/[),.]+$/u, '')) === spec.target; } catch { return false; }
+  });
 }

@@ -20,7 +20,7 @@ export function validRepository(repo: string) {
   return !!match && match[1] !== '.' && match[1] !== '..';
 }
 
-function publicPage(value: string): string {
+export function publicPage(value: string): string {
   let url: URL;
   try { url = new URL(value); }
   catch { throw Error('请输入公开网页的 HTTPS 地址。'); }
