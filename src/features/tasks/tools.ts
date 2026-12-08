@@ -43,12 +43,12 @@ export function personalTools(mcp: ReturnType<typeof mcpConfig>, catalog: Return
       execute: (input, api) => mutate(() => catalog.create(input as Record<string, unknown>, String(api.taskId))),
     }),
     defineTool({
-      name: 'list_tasks', replay: 'safe', description: '查看当前用户的任务列表。默认只列活跃项；用户要看过去的任务时把 include_history 设为 true。',
+      name: 'list_tasks', callers: ['model'], replay: 'safe', description: '查看当前用户的任务列表。默认只列活跃项；用户要看过去的任务时把 include_history 设为 true。',
       parameters: object({ include_history: { type: 'boolean' } }),
       execute: input => taskOutput(() => catalog.list((input as { include_history?: boolean }).include_history === true)),
     }),
     defineTool({
-      name: 'get_task', replay: 'safe', description: '查看当前用户指定任务的详情，包括实际状态和下次唤醒时间（如有）。',
+      name: 'get_task', callers: ['model'], replay: 'safe', description: '查看当前用户指定任务的详情，包括实际状态和下次唤醒时间（如有）。',
       parameters: object({ id }, ['id']), execute: input => taskOutput(() => catalog.get((input as { id: string }).id)),
     }),
     defineTool({

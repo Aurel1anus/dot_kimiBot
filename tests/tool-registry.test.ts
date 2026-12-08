@@ -77,7 +77,7 @@ test('Feishu conversation discovers MCP tools and uses Code Mode with read-only 
             tools.web_search({ query: 'public-example-docs' }),
           ]);
           text({ release, search, bash: 'bash' in tools, send: 'feishu_prepare_send' in tools,
-            watch: 'create_task' in tools || 'update_task' in tools || 'cancel_task' in tools, process: typeof process, fetch: typeof fetch });
+            watch: 'create_task' in tools || 'update_task' in tools || 'cancel_task' in tools || 'list_tasks' in tools || 'get_task' in tools, process: typeof process, fetch: typeof fetch });
         ` });
       },
       context => {
