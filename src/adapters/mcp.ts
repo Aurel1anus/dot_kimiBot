@@ -9,7 +9,7 @@ const requestDeadline = 25_000;
 const maxResponseBytes = 1_000_000;
 const maxVisibleText = 12_000;
 
-export type PublicRelease = { tag: string; url: string };
+export type PublicRelease = { tag: string; url: string; notes?: string };
 export type McpConfig = {
   github?: { latestRelease(repo: string, signal?: AbortSignal): Promise<PublicRelease> };
   firecrawl?: { search(query: string, signal?: AbortSignal): Promise<string>; scrape(url: string, signal?: AbortSignal): Promise<string> };
@@ -111,14 +111,19 @@ async function githubLatest(repo: string, token: string, signal?: AbortSignal): 
     const publicEndpoint = 'https://api.github.com/repos/' + owner + '/' + name + '/releases/latest';
     const response = await boundedFetch(publicEndpoint, deadline)(publicEndpoint, { headers: { accept: 'application/vnd.github+json' } });
     if (!response.ok) throw Error('Release is not public');
-    const value = releaseFields(await response.json());
+    const publicRelease = asObject(await response.json());
+    const value = releaseFields(publicRelease);
     if (!value || value.tag !== remote.tag || value.url !== remote.url || !/^[a-z0-9._/+~-]{1,128}$/i.test(value.tag)) {
       throw Error('Unverified GitHub release');
     }
     const url = new URL(value.url);
     if (url.origin !== 'https://github.com' || url.username || url.password ||
         !url.pathname.toLowerCase().startsWith('/' + repo.toLowerCase() + '/releases/tag/')) throw Error('Invalid release URL');
-    return value;
+    // MCP is authenticated: neither its body nor any of its other fields leave the adapter.
+    // Notes are still untrusted text; callers decide whether to send them to an analyzer.
+    const notes = typeof publicRelease?.body === 'string'
+      ? publicRelease.body.replaceAll(token, '[已隐藏]').trim().slice(0, maxVisibleText) : '';
+    return notes ? { ...value, notes } : value;
   } catch {
     throw Error('GitHub MCP 暂时无法验证这个仓库的公开正式 Release。');
   }

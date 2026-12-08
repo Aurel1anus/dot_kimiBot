@@ -65,8 +65,9 @@ export async function modelConfig(env = process.env) {
   return { mode, models, model: selectModel(models, env.OPENAI_MODEL), notice: undefined } as const;
 }
 
-export async function modelText(models: Models, model: ReturnType<typeof selectModel>, instructions: string, input: string) {
-  const signal = AbortSignal.timeout(40_000);
+export async function modelText(models: Models, model: ReturnType<typeof selectModel>, instructions: string, input: string, parent?: AbortSignal) {
+  const timeout = AbortSignal.timeout(40_000);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
   const answer = await models.completeSimple(model, {
     systemPrompt: instructions,
     messages: [{ role: 'user', content: input, timestamp: Date.now() }],

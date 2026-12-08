@@ -8,7 +8,7 @@ const rest = 'https://api.github.com/repos/octocat/Hello-World/releases/latest';
 const release = {
   tag_name: 'v1.2.3',
   html_url: 'https://github.com/octocat/Hello-World/releases/tag/v1.2.3',
-  body: 'untrusted release notes',
+  body: 'must never use the authenticated notes',
 };
 type Rpc = { id?: number; method: string; params?: { name?: string; arguments?: unknown } };
 type ToolHandler = (rpc: Rpc, request: Request) => object;
@@ -39,7 +39,7 @@ test('MCP providers are opt-in and repository argument is data, not a URL', () =
 
 test('read-only GitHub MCP only returns public, anonymously verified releases', async t => {
   let publicStatus = 200;
-  let external = release;
+  let external = { ...release, body: '  verified public notes  ' };
   let calls = 0;
   let restReads = 0;
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -61,14 +61,20 @@ test('read-only GitHub MCP only returns public, anonymously verified releases', 
     });
   });
   const github = mcpConfig({ GITHUB_MCP_TOKEN: 'test-github-token' }).github!;
+  assert.deepEqual(await github.latestRelease('octocat/Hello-World'), {
+    tag: release.tag_name, url: release.html_url, notes: 'verified public notes',
+  });
+  external.body = 'A'.repeat(13_000);
+  assert.equal((await github.latestRelease('octocat/Hello-World')).notes, 'A'.repeat(12_000));
+  external.body = '   ';
   assert.deepEqual(await github.latestRelease('octocat/Hello-World'), { tag: release.tag_name, url: release.html_url });
   publicStatus = 404;
   await assert.rejects(github.latestRelease('octocat/Hello-World'), /无法验证.*公开正式 Release/);
   publicStatus = 200;
   external = { ...release, tag_name: 'v1.2.4' };
   await assert.rejects(github.latestRelease('octocat/Hello-World'), /无法验证.*公开正式 Release/);
-  assert.equal(calls, 3);
-  assert.equal(restReads, 3);
+  assert.equal(calls, 5);
+  assert.equal(restReads, 5);
 });
 
 test('Firecrawl allows only bounded public search and scrape; credentials and errors stay private', async t => {
